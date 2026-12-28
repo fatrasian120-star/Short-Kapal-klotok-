@@ -1,0 +1,53 @@
+name: Render Kapal
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        bagian: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          unzip -q -o kapal.zip
+          sudo apt-get update
+          sudo apt-get install -y fonts-liberation fonts-noto-color-emoji
+          cd kapal
+          npm install --no-save three@0.170.0 playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - run: |
+          cd kapal
+          TOTAL=2265
+          PER=189
+          AWAL=$(( ${{ matrix.bagian }} * PER ))
+          AKHIR=$(( AWAL + PER - 1 > TOTAL - 1 ? TOTAL - 1 : AWAL + PER - 1 ))
+          node r.mjs range $AWAL $AKHIR full
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frame-${{ matrix.bagian }}
+          path: kapal/full
+          retention-days: 3
+  gabung:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q -o kapal.zip
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frame-*
+          merge-multiple: true
+          path: full
+      - run: |
+          test "$(ls full/*.jpg | wc -l)" -eq 2265
+          ffmpeg -framerate 30 -i full/%05d.jpg -i kapal/audio.m4a -map 0:v -map 1:a -t 75.5 -c:v libx264 -preset medium -crf 20 -maxrate 2400k -bufsize 4800k -pix_fmt yuv420p -c:a copy -movflags +faststart Kapal-Otok-Otok.mp4
+      - run: gh release create "kapal-${{ github.run_number }}-${{ github.run_attempt }}" Kapal-Otok-Otok.mp4 --repo "$GITHUB_REPOSITORY" --title "Video Kapal Otok-Otok" --notes "Unduh MP4 di bawah"
+        env:
+          GH_TOKEN: ${{ github.token }}
